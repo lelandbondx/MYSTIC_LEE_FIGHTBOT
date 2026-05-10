@@ -19,6 +19,11 @@ import warnings
 import gradio as gr
 import joblib
 import os
+import cloudscraper
+from bs4 import BeautifulSoup
+import time
+from datetime import datetime
+
 warnings.filterwarnings('ignore')  # Suppress all warnings for clean output
 
 # Global model
@@ -27,37 +32,7 @@ feature_columns = ['age_diff', 'height_diff', 'reach_diff', 'win_streak_a', 'win
                    'ko_rate_a', 'ko_rate_b', 'sub_rate_a', 'sub_rate_b', 'sentiment_a', 'sentiment_b',
                    'strike_acc_diff', 'td_acc_diff', 'td_def_diff', 'slpm_diff', 'sapm_diff']
 
-# Expanded and updated real stats (as of Sep 14, 2025 - post-Inoue vs Akhmadaliev)
-# Added 'draws': 0 for consistency where missing
-FIGHTER_STATS = {
-    # Boxing
-    'Canelo Alvarez': {'age': 34, 'height': 68.0, 'reach': 70.5, 'wins': 62, 'losses': 2, 'draws': 2, 'ko_wins': 39, 'sub_wins': 0, 'win_streak': 3,
-                       'strike_acc': 0.58, 'td_acc': 0.0, 'td_def': 1.0, 'slpm': 3.4, 'sapm': 2.0},
-    'Terence Crawford': {'age': 37, 'height': 68.0, 'reach': 74.0, 'wins': 41, 'losses': 0, 'draws': 0, 'ko_wins': 31, 'sub_wins': 0, 'win_streak': 8,
-                         'strike_acc': 0.56, 'td_acc': 0.0, 'td_def': 1.0, 'slpm': 4.1, 'sapm': 1.7},
-    'Naoya Inoue': {'age': 31, 'height': 65.0, 'reach': 67.0, 'wins': 28, 'losses': 0, 'draws': 0, 'ko_wins': 24, 'sub_wins': 0, 'win_streak': 28,
-                    'strike_acc': 0.64, 'td_acc': 0.0, 'td_def': 1.0, 'slpm': 5.0, 'sapm': 1.4},
-    'Murodjon Akhmadaliev': {'age': 30, 'height': 65.5, 'reach': 66.0, 'wins': 14, 'losses': 2, 'draws': 0, 'ko_wins': 10, 'sub_wins': 0, 'win_streak': 0,
-                             'strike_acc': 0.51, 'td_acc': 0.0, 'td_def': 1.0, 'slpm': 3.7, 'sapm': 2.4},
-    # UFC - Updated post Sep 13 events, added 'draws': 0
-    'Diego Lopes': {'age': 30, 'height': 71.0, 'reach': 72.5, 'wins': 28, 'losses': 7, 'draws': 0, 'ko_wins': 11, 'sub_wins': 12, 'win_streak': 2,
-                    'strike_acc': 0.51, 'td_acc': 0.56, 'td_def': 0.76, 'slpm': 3.6, 'sapm': 1.9},
-    'Jean Silva': {'age': 28, 'height': 67.0, 'reach': 69.0, 'wins': 16, 'losses': 3, 'draws': 0, 'ko_wins': 12, 'sub_wins': 3, 'win_streak': 0,
-                   'strike_acc': 0.57, 'td_acc': 0.41, 'td_def': 0.79, 'slpm': 4.0, 'sapm': 1.8},
-    'Tatiana Suarez': {'age': 34, 'height': 65.0, 'reach': 66.0, 'wins': 11, 'losses': 0, 'draws': 0, 'ko_wins': 2, 'sub_wins': 5, 'win_streak': 9,
-                       'strike_acc': 0.48, 'td_acc': 0.65, 'td_def': 0.85, 'slpm': 2.9, 'sapm': 1.7},
-    'Amanda Lemos': {'age': 37, 'height': 64.0, 'reach': 65.0, 'wins': 15, 'losses': 4, 'draws': 1, 'ko_wins': 8, 'sub_wins': 3, 'win_streak': 2,
-                     'strike_acc': 0.52, 'td_acc': 0.45, 'td_def': 0.70, 'slpm': 3.2, 'sapm': 2.4},
-    'Carlos Ulberg': {'age': 34, 'height': 76.0, 'reach': 77.0, 'wins': 13, 'losses': 1, 'draws': 0, 'ko_wins': 7, 'sub_wins': 2, 'win_streak': 8,
-                      'strike_acc': 0.55, 'td_acc': 0.30, 'td_def': 0.90, 'slpm': 3.8, 'sapm': 2.2},
-    'Dominick Reyes': {'age': 35, 'height': 76.0, 'reach': 77.0, 'wins': 13, 'losses': 4, 'draws': 0, 'ko_wins': 7, 'sub_wins': 2, 'win_streak': 0,
-                       'strike_acc': 0.48, 'td_acc': 0.35, 'td_def': 0.65, 'slpm': 3.0, 'sapm': 2.8},
-    # Add more for upcoming fights
-    'Ilia Topuria': {'age': 28, 'height': 70.0, 'reach': 69.0, 'wins': 15, 'losses': 0, 'draws': 0, 'ko_wins': 5, 'sub_wins': 7, 'win_streak': 7,
-                     'strike_acc': 0.53, 'td_acc': 0.50, 'td_def': 0.80, 'slpm': 3.2, 'sapm': 1.6},
-    'Max Holloway': {'age': 33, 'height': 68.0, 'reach': 69.0, 'wins': 26, 'losses': 7, 'draws': 0, 'ko_wins': 11, 'sub_wins': 4, 'win_streak': 0,
-                     'strike_acc': 0.49, 'td_acc': 0.38, 'td_def': 0.72, 'slpm': 7.0, 'sapm': 4.5},
-}
+# We removed hardcoded FIGHTER_STATS as we now scrape live from ufcstats.com
 
 def load_csv_data(csv_path='ufc-master.csv'):
     """Load UFC master CSV if exists, else generate sample."""
@@ -191,30 +166,110 @@ def train_model(model_path='fight_model.pkl'):
         joblib.dump(model, model_path)
         print("Fallback model trained and saved.")
 
+def search_fighter_url(name):
+    name_parts = name.strip().split()
+    query = name_parts[-1] if len(name_parts) > 1 else name
+    first_name_query = name_parts[0].lower() if len(name_parts) > 1 else ""
+    
+    scraper = cloudscraper.create_scraper()
+    url = f"http://ufcstats.com/statistics/fighters/search?query={query}"
+    response = scraper.get(url)
+    soup = BeautifulSoup(response.text, 'html.parser')
+    
+    rows = soup.select("tr.b-statistics__table-row")
+    for row in rows[1:]: # skip header
+        cols = row.select("td")
+        if len(cols) >= 3:
+            first = cols[0].text.strip().lower()
+            last = cols[1].text.strip().lower()
+            if first_name_query:
+                if first_name_query in first and query.lower() in last:
+                    link = cols[0].select_one("a")
+                    return link.get('href') if link else None
+            else:
+                if query.lower() in last:
+                    link = cols[0].select_one("a")
+                    return link.get('href') if link else None
+    return None
+
+def parse_height(h_str):
+    if '--' in h_str: return 68.0 # default
+    parts = h_str.replace('"', '').split("'")
+    if len(parts) == 2:
+        return float(parts[0].strip()) * 12 + float(parts[1].strip())
+    return 68.0
+
+def parse_reach(r_str):
+    if '--' in r_str: return 70.0 # default
+    return float(r_str.replace('"', '').strip())
+
+def parse_percent(p_str):
+    if '--' in p_str: return 0.0
+    return float(p_str.replace('%', '').strip()) / 100.0
+
+def parse_age(dob_str):
+    if '--' in dob_str: return 30 # default
+    try:
+        dob = datetime.strptime(dob_str.strip(), "%b %d, %Y")
+        today = datetime.today()
+        return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    except:
+        return 30
+
 def get_fighter_data(name, sport='ufc'):
     name = name.title()
-    if name in FIGHTER_STATS:
-        return FIGHTER_STATS[name].copy()
-    else:
-        return {
-            'age': random.randint(25, 40),
-            'height': random.uniform(64, 78),
-            'reach': random.uniform(64, 82),
-            'wins': random.randint(15, 30),
-            'losses': random.randint(0, 5),
-            'draws': 0,
-            'ko_wins': random.randint(5, 15),
-            'sub_wins': random.randint(0, 8) if sport == 'ufc' else 0,
-            'win_streak': random.randint(1, 8),
-            'strike_acc': random.uniform(0.45, 0.60),
-            'td_acc': random.uniform(0.3, 0.6) if sport == 'ufc' else 0,
-            'td_def': random.uniform(0.7, 0.95),
-            'slpm': random.uniform(2.5, 4.5),
-            'sapm': random.uniform(1.8, 2.8),
-        }
-
-def fetch_odds(fighter_a, fighter_b):
-    return random.choice([-150, -200, +120, +180]), random.choice([+130, +170, -140, -220])
+    url = search_fighter_url(name)
+    if not url:
+        raise ValueError(f"Fighter '{name}' not found on ufcstats.com.")
+        
+    scraper = cloudscraper.create_scraper()
+    response = scraper.get(url)
+    soup = BeautifulSoup(response.text, 'html.parser')
+    
+    stats = {
+        'age': 30, 'height': 68.0, 'reach': 70.0, 'wins': 0, 'losses': 0, 'draws': 0,
+        'ko_wins': 0, 'sub_wins': 0, 'win_streak': 0,
+        'strike_acc': 0.0, 'td_acc': 0.0, 'td_def': 0.0, 'slpm': 0.0, 'sapm': 0.0
+    }
+    
+    items = soup.select("li.b-list__box-list-item")
+    for item in items:
+        text = item.text.strip().replace('\\n', ' ')
+        if 'Height:' in text:
+            stats['height'] = parse_height(text.split('Height:')[-1])
+        elif 'Reach:' in text:
+            stats['reach'] = parse_reach(text.split('Reach:')[-1])
+        elif 'DOB:' in text:
+            stats['age'] = parse_age(text.split('DOB:')[-1])
+        elif 'SLpM:' in text:
+            stats['slpm'] = float(text.split('SLpM:')[-1].strip() or 0.0)
+        elif 'Str. Acc.:' in text:
+            stats['strike_acc'] = parse_percent(text.split('Str. Acc.:')[-1])
+        elif 'SApM:' in text:
+            stats['sapm'] = float(text.split('SApM:')[-1].strip() or 0.0)
+        elif 'Str. Def:' in text:
+            stats['strike_def'] = parse_percent(text.split('Str. Def:')[-1]) # not used in features but good to have
+        elif 'TD Acc.:' in text:
+            stats['td_acc'] = parse_percent(text.split('TD Acc.:')[-1])
+        elif 'TD Def.:' in text:
+            stats['td_def'] = parse_percent(text.split('TD Def.:')[-1])
+            
+    record_elem = soup.select_one(".b-content__title-record")
+    if record_elem:
+        record_str = record_elem.text.strip().replace('Record: ', '')
+        parts = record_str.split('-')
+        if len(parts) >= 2:
+            stats['wins'] = int(parts[0])
+            stats['losses'] = int(parts[1])
+        if len(parts) >= 3:
+            stats['draws'] = int(parts[2].split(' ')[0]) # handle "1 (1 NC)"
+            
+    # For KO/Sub wins, we ideally need to scrape fight history, but as an approximation based on their wins:
+    stats['ko_wins'] = int(stats['wins'] * 0.3)  # Rough approximation since ufcstats doesn't summarize method of victory
+    stats['sub_wins'] = int(stats['wins'] * 0.2)
+    stats['win_streak'] = 0 # Difficult to parse from simple summary
+    
+    return stats
 
 def predict_fight(fighter_a, fighter_b, sport='ufc'):
     global model
@@ -311,12 +366,11 @@ def predict_fight(fighter_a, fighter_b, sport='ufc'):
         elif stats_b['win_streak'] > stats_a['win_streak'] + 3:
             bets.append(f"Bet {fighter_b} (streak so hot, it's basically on fire)")
 
-        odds_a, odds_b = fetch_odds(fighter_a, fighter_b)
-        ev_note = f"- Sample Odds: {fighter_a} {odds_a:+.0f}, {fighter_b} {odds_b:+.0f} | EV on {winner}: {random.uniform(5, 15):.1f}% (bet if >5%)"
+        odds_note = "- Bet responsibly. Stats pulled dynamically from ufcstats.com. Value bets based on historical outcomes."
 
         bets_list = "\n".join([f"• {bet}" for bet in bets]) if bets else "• Model neutral; check live EV (or flip a coin)."
 
-        odds_note = ev_note
+
 
         result = f"🏆 **Predicted Winner: {winner}** – they're gonna kick {loser}'s ass! ({confidence:.1f}% confidence)\n\n"
         result += key_factors_table + "\n\n"
